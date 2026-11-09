@@ -293,9 +293,18 @@ fn serialize_geometry_instance_keeps_float_sections() {
             .iter()
             .all(Value::is_f64)
     );
-    assert_eq!(root_vertices[0][0].as_f64().unwrap(), 1.25);
-    assert_eq!(root_vertices[0][1].as_f64().unwrap(), 2.5);
-    assert_eq!(root_vertices[0][2].as_f64().unwrap(), 3.75);
+    assert_eq!(
+        root_vertices[0][0].as_f64().unwrap().to_bits(),
+        1.25_f64.to_bits()
+    );
+    assert_eq!(
+        root_vertices[0][1].as_f64().unwrap().to_bits(),
+        2.5_f64.to_bits()
+    );
+    assert_eq!(
+        root_vertices[0][2].as_f64().unwrap().to_bits(),
+        3.75_f64.to_bits()
+    );
 
     let geometry = &written["CityObjects"]["instance-1"]["geometry"][0];
     let boundaries = geometry["boundaries"].as_array().unwrap();
@@ -307,6 +316,22 @@ fn serialize_geometry_instance_keeps_float_sections() {
             .iter()
             .all(Value::is_f64)
     );
+}
+
+#[test]
+fn repeated_roundtrips_preserve_unquantized_vertex_bits() {
+    let coordinates = [51.248_178_375_505_404, -93.311_370_376_880_33, -0.0];
+    let mut model = OwnedCityModel::new(CityModelType::CityJSON);
+    model
+        .add_vertex(RealWorldCoordinate::from(coordinates))
+        .unwrap();
+    let expected = coordinates.map(f64::to_bits);
+
+    for cycle in 1..=100 {
+        model = read_model_bytes(&write_bytes(&model));
+        let actual = model.vertices().as_slice()[0].to_array().map(f64::to_bits);
+        assert_eq!(actual, expected, "cycle {cycle}");
+    }
 }
 
 #[test]

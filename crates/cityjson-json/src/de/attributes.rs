@@ -388,6 +388,7 @@ mod tests {
         let json = r#"{
             "name": "Building A",
             "levels": [1, 2, 3],
+            "measured": 51.248178375505404,
             "meta": {"kind": "residential", "active": true}
         }"#;
 
@@ -410,6 +411,10 @@ mod tests {
                 AttributeValue::Unsigned(2),
                 AttributeValue::Unsigned(3),
             ]))
+        );
+        assert_eq!(
+            attributes.get("measured"),
+            Some(&AttributeValue::Float(51.248_178_375_505_404)),
         );
         assert_eq!(
             attributes.get("meta"),
