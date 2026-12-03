@@ -49,6 +49,21 @@ fn assert_vertex_eq(actual: [f64; 3], expected: [f64; 3]) {
     }
 }
 
+fn quantized_triangle(scale: [f64; 3], translate: [f64; 3], vertices: [[i32; 3]; 3]) -> Value {
+    json!({
+        "type": "CityJSON",
+        "version": "2.0",
+        "transform": {"scale": scale, "translate": translate},
+        "CityObjects": {
+            "surface": {
+                "type": "GenericCityObject",
+                "geometry": [{"type": "MultiSurface", "lod": "2", "boundaries": [[[0, 1, 2]]]}]
+            }
+        },
+        "vertices": vertices
+    })
+}
+
 #[test]
 fn cityobject_building_address() {
     let json_input = conformance_case_input("cityobject_building_address");
@@ -332,6 +347,159 @@ fn repeated_roundtrips_preserve_unquantized_vertex_bits() {
         let actual = model.vertices().as_slice()[0].to_array().map(f64::to_bits);
         assert_eq!(actual, expected, "cycle {cycle}");
     }
+}
+
+#[test]
+fn repeated_roundtrips_preserve_geometry_on_the_original_grid() {
+    let input = quantized_triangle(
+        [0.0001; 3],
+        [442_464.879, 5_482_614.692, 310.19],
+        [[0, 0, 0], [4, 0, 0], [0, 20, 0]],
+    );
+    let mut bytes = serde_json::to_vec(&input).unwrap();
+
+    for cycle in 1..=100 {
+        bytes = write_bytes(&read_model_bytes(&bytes));
+        let output: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(output, input, "cycle {cycle}");
+    }
+}
+
+/// Writing on a coarser grid can round two distinct vertices to the same point.
+///
+/// The test reads the triangle with a grid spacing of `0.0001`, then changes
+/// the output spacing to `0.001` while keeping the same origin. The spacing
+/// change leaves the vertices' world-space positions intact until the write.
+/// The writer subtracts the origin, divides by the new spacing, and rounds
+/// each component to the nearest integer.
+///
+/// | Input vertex | Offset from the origin | Offset divided by `0.001` | Output vertex |
+/// | --- | --- | --- | --- |
+/// | `[0, 0, 0]` | `[0, 0, 0]` | `[0, 0, 0]` | `[0, 0, 0]` |
+/// | `[4, 0, 0]` | `[0.0004, 0, 0]` | `[0.4, 0, 0]` | `[0, 0, 0]` |
+/// | `[0, 20, 0]` | `[0, 0.002, 0]` | `[0, 2, 0]` | `[0, 2, 0]` |
+///
+/// The boundary still references vertices `0`, `1`, and `2`. Vertices `0`
+/// and `1` now share a location, leaving a zero-length edge.
+#[test]
+fn writing_on_a_coarser_grid_can_collapse_a_triangle_edge() {
+    let mut expected = quantized_triangle(
+        [0.0001; 3],
+        [442_464.879, 5_482_614.692, 310.19],
+        [[0, 0, 0], [4, 0, 0], [0, 20, 0]],
+    );
+    let mut model = read_model_str(&expected.to_string());
+    let coarse_scale = [0.001; 3];
+    model.transform_mut().set_scale(coarse_scale);
+
+    expected["transform"]["scale"] = json!(coarse_scale);
+    expected["vertices"] = json!([[0, 0, 0], [0, 0, 0], [0, 2, 0]]);
+    assert_eq!(write_value(&model), expected);
+}
+
+/// Verify that an off-grid vertex edit snaps once on a fixed grid.
+///
+/// Each scale starts with the same world-space triangle for its CRS. After
+/// reading, the test moves vertex `1` toward vertex `0` along the first axis,
+/// leaving a gap of 4.37 mm in EPSG:4978 or `4.37e-8` degrees of latitude in
+/// EPSG:4979. The scale and translation stay fixed throughout each case.
+///
+/// The edited vertex is `0.437`, `4.37`, or `43.7` grid steps from the origin,
+/// depending on the scale. The first write rounds those to `0`, `4`, or `44`.
+/// Only `0` coincides with vertex `0` and collapses the edge. The test checks
+/// the first-axis snap error against half a grid step with floating-point
+/// slack, then checks that 100 subsequent read/write cycles reproduce the
+/// bytes from the first write.
+#[test]
+fn off_grid_vertex_edit_snaps_once_at_each_crs_scale() {
+    let coordinate_systems = [
+        // EPSG:4978 uses metres for all three geocentric axes.
+        (
+            4978,
+            [3_900_000.0, 300_000.0, 5_000_000.0],
+            [0.01; 3],
+            0.00437,
+        ),
+        // EPSG:4979 uses degrees for latitude and longitude and metres for height.
+        (4979, [52.0, 4.0, 100.0], [1e-7, 1e-7, 0.01], 4.37e-8),
+    ];
+
+    for (epsg, origin, coarse_scale, edited_x_offset) in coordinate_systems {
+        let edited_x = origin[0] + edited_x_offset;
+        let floating_point_slack = f64::abs(origin[0]) * f64::EPSILON;
+
+        // The initial offsets are the same in world space at all three scales.
+        for (divisor, initial_index, snapped_x_index) in
+            [(1.0, 2, 0), (10.0, 20, 4), (100.0, 200, 44)]
+        {
+            let scale = coarse_scale.map(|step| step / divisor);
+            let mut input = quantized_triangle(
+                scale,
+                origin,
+                [
+                    [0, 0, 0],
+                    [initial_index, 0, 0],
+                    [0, initial_index, initial_index],
+                ],
+            );
+            input["metadata"] = json!({
+                "referenceSystem": format!("https://www.opengis.net/def/crs/EPSG/0/{epsg}")
+            });
+            let mut model = read_model_str(&input.to_string());
+            let vertex = &mut model.vertices_mut().as_mut_slice()[1];
+            *vertex = RealWorldCoordinate::new(edited_x, vertex.y(), vertex.z());
+
+            let case = format!("EPSG:{epsg}, scale {scale:?}");
+            let snapped_bytes = write_bytes(&model);
+            let snapped: Value = serde_json::from_slice(&snapped_bytes).unwrap();
+            input["vertices"][1] = json!([snapped_x_index, 0, 0]);
+            assert_eq!(snapped, input, "first write for {case}");
+
+            let snapped_model = read_model_bytes(&snapped_bytes);
+            let snap_error = (snapped_model.vertices().as_slice()[1].x() - edited_x).abs();
+            assert!(
+                snap_error > floating_point_slack,
+                "edit was on-grid for {case}"
+            );
+            assert!(
+                snap_error <= scale[0] / 2.0 + floating_point_slack,
+                "snap error {snap_error} exceeds half a grid step for {case}"
+            );
+
+            let mut bytes = snapped_bytes.clone();
+            for cycle in 1..=100 {
+                bytes = write_bytes(&read_model_bytes(&bytes));
+                assert_eq!(bytes, snapped_bytes, "cycle {cycle} for {case}");
+            }
+        }
+    }
+}
+
+/// A round trip can collapse an edge even when the transform stays fixed.
+///
+/// The first two vertices have integer X coordinates of `0` and `1`. With an
+/// X scale of `1e-11` and translation of `1_000_000`, their exact world-space X
+/// coordinates are `1_000_000` and `1_000_000.00000000001`. Adjacent `f64`
+/// values near `1_000_000` are about `1.16e-10` apart. The difference is below
+/// half that spacing, so both X coordinates round to the same `f64` on read.
+///
+/// On write, subtracting the translation and dividing by the scale gives `0`
+/// for both X coordinates. The triangle still references three vertex indices,
+/// but two now point to the same location, leaving a zero-length edge. The
+/// precision loss occurs during the coordinate transform, before JSON serialization.
+#[test]
+fn roundtrip_can_collapse_an_edge_below_world_coordinate_precision() {
+    let mut expected = quantized_triangle(
+        [1e-11, 0.001, 0.001],
+        [1_000_000.0, 0.0, 0.0],
+        [[0, 0, 0], [1, 0, 0], [0, 2, 0]],
+    );
+    let model = read_model_str(&expected.to_string());
+    let vertices = model.vertices().as_slice();
+    assert_eq!(vertices[0].x().to_bits(), vertices[1].x().to_bits());
+
+    expected["vertices"][1] = json!([0, 0, 0]);
+    assert_eq!(write_value(&model), expected);
 }
 
 #[test]
