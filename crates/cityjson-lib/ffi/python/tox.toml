@@ -3,7 +3,7 @@ env_list = ["wheel"]
 
 [env_run_base]
 description = "run the Python smoke tests against an installed package"
-pass_env = ["RUSTFLAGS"]
+pass_env = ["EXE_PATH_VAL3DITY", "RUSTFLAGS"]
 commands = [["python", "-m", "unittest", "tests.test_api"]]
 
 [env.wheel]

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import math
+import os
+import shutil
+import subprocess
 from importlib.metadata import version as package_version
 from pathlib import Path
 import tempfile
@@ -55,6 +59,7 @@ from cityjson_lib._ffi import CjlibError, Status
 
 
 FIXTURE_PATH = Path(__file__).resolve().parents[3] / "tests" / "data" / "v2_0" / "minimal.city.json"
+AUTO_TRANSFORM_PRECISION_FIXTURE = FIXTURE_PATH.with_name("auto_transform_precision.city.jsonl")
 FAKE_COMPLETE_FIXTURE_PATH = (
     Path(__file__).resolve().parents[3]
     / "tests"
@@ -72,6 +77,97 @@ MERGE_RIGHT_FIXTURE_PATH = OPS_FIXTURE_DIR / "merge_right.city.json"
 class PythonBindingMetadataTest(unittest.TestCase):
     def test_runtime_version_comes_from_package_metadata_or_release_fallback(self) -> None:
         self.assertEqual(__version__, package_version("cityjson-lib"))
+
+
+class CityJSONSeqTransformPrecisionTest(unittest.TestCase):
+    """Regression coverage for https://github.com/3DBAG/3dbag-pipeline/issues/545."""
+
+    PLANARITY_NORMAL_TOLERANCE_DEGREES = 20.0  # val3dity's default normal tolerance
+
+    def setUp(self) -> None:
+        # Reduced from the LoD 2.2 solid of 3DBAG building NL.IMBAG.Pand.0363100012098919.
+        self.source = AUTO_TRANSFORM_PRECISION_FIXTURE.read_bytes()
+        header_bytes, feature_bytes = self.source.splitlines()
+
+        self.base = CityModel.parse_document_bytes(header_bytes)
+        self.addCleanup(self.base.close)
+        feature = CityModel.parse_feature_with_base_bytes(feature_bytes, header_bytes)
+        self.addCleanup(feature.close)
+
+        # Replay the standalone feature serialization between index read and stream write.
+        self.feature = CityModel.parse_feature_bytes(feature.serialize_feature_bytes())
+        self.addCleanup(self.feature.close)
+
+    @staticmethod
+    def roof_triangle_normal_deviation_degrees(payload: bytes) -> float:
+        header, feature = map(json.loads, payload.splitlines())
+        scale = header["transform"]["scale"]
+        roof_ring = feature["CityObjects"]["part"]["geometry"][0]["boundaries"][0][0][0]
+        # Triangle normals are translation invariant. Use coordinates relative to the first vertex.
+        origin = feature["vertices"][roof_ring[0]]
+        vertices = [
+            tuple(
+                (value - offset) * factor
+                for value, offset, factor in zip(feature["vertices"][index], origin, scale, strict=True)
+            )
+            for index in roof_ring
+        ]
+
+        def unit_normal(start: int, middle: int, end: int) -> tuple[float, float, float]:
+            ax, ay, az = (
+                value - offset for value, offset in zip(vertices[middle], vertices[start], strict=True)
+            )
+            bx, by, bz = (
+                value - offset for value, offset in zip(vertices[end], vertices[start], strict=True)
+            )
+            nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+            length = math.hypot(nx, ny, nz)
+            return nx / length, ny / length, nz / length
+
+        # These adjacent triangles in shell 0, face 0 expose the fold reported by val3dity.
+        first = unit_normal(0, 1, 4)
+        second = unit_normal(1, 2, 4)
+        cosine = sum(a * b for a, b in zip(first, second, strict=True))
+        return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+
+    def test_auto_writer_preserves_roof_planarity(self) -> None:
+        self.assertLessEqual(
+            self.roof_triangle_normal_deviation_degrees(self.source),
+            self.PLANARITY_NORMAL_TOLERANCE_DEGREES,
+            "The source roof face must be planar within tolerance",
+        )
+        # The party_walls writer omits AutoTransformOptions.
+        payload = write_cityjsonseq_auto_transform_bytes(self.base, [self.feature])
+        self.assertLessEqual(
+            self.roof_triangle_normal_deviation_degrees(payload),
+            self.PLANARITY_NORMAL_TOLERANCE_DEGREES,
+            "The auto-transform rewrite made the roof face non-planar",
+        )
+
+    def test_auto_writer_preserves_solid_validity_with_val3dity(self) -> None:
+        validator = shutil.which(os.environ.get("EXE_PATH_VAL3DITY", "val3dity"))
+        if validator is None:
+            self.skipTest("val3dity executable not found")
+
+        cases = (
+            ("source", self.source),
+            ("auto-transform", write_cityjsonseq_auto_transform_bytes(self.base, [self.feature])),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for name, payload in cases:
+                with self.subTest(case=name):
+                    input_path = Path(directory) / f"{name}.city.jsonl"
+                    report_path = input_path.with_name(f"{name}.report.json")
+                    input_path.write_bytes(payload)
+                    subprocess.run(
+                        [validator, input_path.name, "--report", report_path.name],
+                        cwd=directory,
+                        check=True,
+                        capture_output=True,
+                        timeout=30,
+                    )
+                    report = json.loads(report_path.read_bytes())
+                    self.assertTrue(report["validity"], f"val3dity errors: {report['all_errors']}")
 
 
 class PythonBindingSmokeTest(unittest.TestCase):
