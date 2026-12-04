@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(cityjson_lib_cpp VERSION 0.12.0 LANGUAGES CXX)
+project(cityjson_lib_cpp VERSION 0.12.1 LANGUAGES CXX)
 
 include(CMakePackageConfigHelpers)
 include(CTest)

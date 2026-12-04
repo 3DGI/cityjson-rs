@@ -8,6 +8,14 @@ crate in the workspace to the same version.
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-04
+
+### Fixed
+
+- Fixed workspace Clippy failures that blocked the Python release.
+
+## [0.12.0] - 2026-12-04
+
 ### Fixed
 
 - Fixed exact default-LoD validation rejecting structural ancestors whose

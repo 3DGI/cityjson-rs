@@ -105,3 +105,48 @@ ffi *args:
 
 # Full local CI (fmt + lint + check + test + doc)
 ci: fmt-check lint check test doc
+
+# Bump workspace versions and sync release metadata for review
+prepare-release version:
+    cargo release version --workspace --execute --no-confirm {{quote(version)}}
+    cargo release replace --workspace --execute --no-confirm
+
+# Publish the prepared main commit after full GitHub CI succeeds
+publish-release:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    if [[ "$(git branch --show-current)" != main || -n "$(git status --porcelain)" ]]; then
+        echo "Run this from a clean main checkout." >&2
+        exit 1
+    fi
+
+    git fetch --tags origin
+    commit=$(git rev-parse HEAD)
+    if [[ "$commit" != "$(git rev-parse origin/main)" ]]; then
+        echo "The prepared release commit must be the current origin/main." >&2
+        exit 1
+    fi
+
+    ci=$(gh run list --workflow ci.yml --branch main --event workflow_dispatch \
+        --commit "$commit" --limit 1 --json status,conclusion \
+        --jq '.[0] | select(.status == "completed" and .conclusion == "success") | .conclusion')
+    if [[ "$ci" != success ]]; then
+        echo "Run the full CI workflow on main and wait for it to pass on $commit." >&2
+        exit 1
+    fi
+
+    version=$(cargo metadata --no-deps --format-version 1 \
+        | jq -er '.packages[] | select(.name == "cityjson-types") | .version')
+    tag="v$version"
+    if git show-ref --verify --quiet "refs/tags/$tag" &&
+        [[ "$(git rev-list -1 "$tag")" != "$commit" ]]; then
+        echo "$tag already points to a different commit." >&2
+        exit 1
+    fi
+
+    cargo release publish --workspace --execute
+    if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+        cargo release tag --workspace --execute
+    fi
+    git push origin "refs/tags/$tag"

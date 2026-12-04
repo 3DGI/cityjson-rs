@@ -383,35 +383,33 @@ bash .github/scripts/affected-crates.sh
 
 It prints `matrix=…`, `any=…`, `run_python=…` to stdout.
 
-**Release flow interaction.** `release.yml` (tag-triggered) does **not**
-re-run the full test suite. It checks that `ci.yml` succeeded on the
-tagged commit via `gh run list` and fails fast otherwise. Because
-`cargo release` pushes `main` before tagging, CI has already run on that
-exact commit. If you want to release a commit that CI hasn't seen, push
-it to `main` and wait for green first.
-
 ## Release
 
-From a clean `main`:
+Start from a clean `main` and prepare the version:
 
 ```sh
-cargo release patch --execute    # or minor / major
+just prepare-release patch    # or minor / major
 ```
 
-`cargo-release` bumps every crate in lockstep (`shared-version = true`),
-creates one commit (`consolidate-commits = true`), tags `v<x.y.z>`, pushes,
-and publishes to crates.io in dependency order. The tag push triggers
-`release.yml`, which builds and publishes the Python wheels.
+This updates all workspace crates in lockstep and synchronizes the release
+metadata. Promote the changelog to the new version, run `just ci` and
+`just test-python`, then commit the preparation and land it on `main`.
+Cargo Release 1.1 uses per-manifest replacements, so update the root
+changelog manually.
 
-Two manual steps before you run `cargo release`:
+Dispatch the full CI workflow with `gh workflow run ci.yml --ref main`
+and wait for it to pass on the preparation commit. From that clean
+checkout, run:
 
-1. Promote the `## [Unreleased]` section of `CHANGELOG.md` to
-   `## [x.y.z] — <date>`. `cargo-release` 1.1 can't do this for us because
-   its replacement mechanism is per-manifest and CHANGELOG is at the root.
-2. Sanity-check `git status` is clean and `just ci` is green.
+```sh
+just publish-release
+```
 
-Don't run `cargo release` from a branch; `allow-branch = ["main"]` will
-reject it, which is the point.
+The recipe verifies that the commit is the current `origin/main` and
+that its manual CI run passed. Cargo Release then publishes the crates
+in dependency order and skips versions already on crates.io. The recipe
+pushes the version tag, and `release.yml` verifies CI on that commit before
+building and publishing the Python wheels.
 
 ## Verification — how to check your setup
 

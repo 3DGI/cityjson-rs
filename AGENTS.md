@@ -152,25 +152,16 @@ CI wins.
 
 ## Release
 
-From a clean `main`:
+Run `just prepare-release patch` (or `minor` or `major`) on clean
+`main`. Promote the changelog, run the local checks, and land the
+preparation commit on `main`.
 
-```sh
-cargo release patch --execute    # or minor / major
-```
-
-`shared-version = true` bumps all crates in lockstep;
-`consolidate-commits = true` produces one commit; tag `v<x.y.z>` is
-pushed and triggers `release.yml`, which builds and publishes Python
-wheels. Crates.io publish is in dependency order.
-
-Two manual pre-release steps:
-
-1. Promote `## [Unreleased]` in `CHANGELOG.md` to `## [x.y.z] — <date>`.
-2. `git status` clean and `just ci` green.
-
-`allow-branch = ["main"]` — releases from branches are rejected by
-design. `release.yml` does not re-run the full suite; it verifies
-`ci.yml` succeeded on the tagged commit.
+Dispatch full CI with `gh workflow run ci.yml --ref main`. Once it passes
+on the preparation commit, run `just publish-release` from that clean
+checkout. It checks the CI result before publishing to crates.io in
+dependency order and pushing the version tag. The tag triggers
+`release.yml`, which verifies CI again before publishing Python wheels.
+See [Release](docs/development.md#release) for the full procedure.
 
 ## Setup troubleshooting
 

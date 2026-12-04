@@ -9,10 +9,8 @@ tag-name = "v{{version}}"
 tag-message = "Release {{tag_name}}"
 pre-release-commit-message = "chore: release {{version}}"
 
-# CHANGELOG promotion is handled manually — cargo-release 1.1 doesn't support
-# pointing `pre-release-replacements` at a single workspace-root file. When you
-# run `cargo release <level> --execute`, remember to promote `## [Unreleased]`
-# to `## [x.y.z] - <date>` in CHANGELOG.md as part of the release commit.
+# Use just prepare-release and just publish-release. Promote the root
+# CHANGELOG manually as part of the preparation commit.
 
 # Python package versions are kept in lockstep with the workspace via
 # `[package.metadata.release.pre-release-replacements]` entries in
