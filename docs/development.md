@@ -411,6 +411,15 @@ in dependency order and skips versions already on crates.io. The recipe
 pushes the version tag, and `release.yml` verifies CI on that commit before
 building and publishing the Python wheels.
 
+If a tagged release needs a workflow fix, land the fix on `main` and
+dispatch the release workflow against the existing tag:
+
+```sh
+gh workflow run release.yml --ref main -f tag=v0.12.1
+```
+
+The workflow builds the tagged commit and checks CI for that commit.
+
 ## Verification — how to check your setup
 
 Everything below should run clean before you open a PR:
