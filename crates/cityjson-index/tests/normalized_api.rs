@@ -466,11 +466,9 @@ fn package_source_paths_cover_layouts_order_duplicates_and_missing_records() {
             paths,
             vec![root.join(relative_path), root.join(relative_path)]
         );
-        assert!(
-            index
-                .package_source_paths(&[])
-                .expect("empty lookup")
-                .is_empty()
+        assert_eq!(
+            index.package_source_paths(&[]).expect("empty lookup").len(),
+            0
         );
 
         let mut missing = package;

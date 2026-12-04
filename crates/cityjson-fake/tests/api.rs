@@ -112,12 +112,12 @@ fn custom_builders() {
     let materials: Vec<_> = cm.iter_materials().collect();
     assert_eq!(materials.len(), 2);
     let (_, first_material) = materials[0];
-    assert!(!first_material.name().is_empty());
+    assert_ne!(first_material.name(), "");
 
     let textures: Vec<_> = cm.iter_textures().collect();
     assert_eq!(textures.len(), 1);
     let (_, first_texture) = textures[0];
-    assert!(!first_texture.image().is_empty());
+    assert_ne!(first_texture.image(), "");
 }
 
 /// City objects can carry multiple geometries when configured to do so.
@@ -917,8 +917,8 @@ fn metadata_point_of_contact() {
     let poc = meta.point_of_contact();
     assert!(poc.is_some(), "expected point_of_contact to be set");
     let contact = poc.unwrap();
-    assert!(!contact.contact_name().is_empty());
-    assert!(!contact.email_address().is_empty());
+    assert_ne!(contact.contact_name(), "");
+    assert_ne!(contact.email_address(), "");
 }
 
 /// Metadata contains identifier, `reference_date`, `reference_system`, and title.

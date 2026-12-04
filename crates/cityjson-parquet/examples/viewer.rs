@@ -277,9 +277,9 @@ fn main() {
     );
 
     let centroid = [
-        (index.extent_3d[0] + index.extent_3d[3]) * 0.5,
-        (index.extent_3d[1] + index.extent_3d[4]) * 0.5,
-        (index.extent_3d[2] + index.extent_3d[5]) * 0.5,
+        f64::midpoint(index.extent_3d[0], index.extent_3d[3]),
+        f64::midpoint(index.extent_3d[1], index.extent_3d[4]),
+        f64::midpoint(index.extent_3d[2], index.extent_3d[5]),
     ];
 
     eprintln!("Pre-computing geometry ...");

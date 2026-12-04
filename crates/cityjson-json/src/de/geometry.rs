@@ -1601,8 +1601,8 @@ mod tests {
         );
         assert_eq!(&*boundary.rings_raw(), &[0, 4, 8]);
         assert_eq!(&*boundary.surfaces_raw(), &[0, 1]);
-        assert!(boundary.shells().is_empty());
-        assert!(boundary.solids().is_empty());
+        assert_eq!(boundary.shells().len(), 0);
+        assert_eq!(boundary.solids().len(), 0);
     }
 
     #[test]

@@ -139,7 +139,7 @@ mod collections {
             indices.iter().map(VertexIndex::value).collect::<Vec<_>>(),
             vec![10, 11, 12, 13, 14]
         );
-        assert!(VertexIndex32::sequence(0, 0).unwrap().is_empty());
+        assert_eq!(VertexIndex32::sequence(0, 0).unwrap().len(), 0);
     }
 
     #[test]

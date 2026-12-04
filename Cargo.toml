@@ -29,7 +29,6 @@ cityjson-parquet        = { version = "0.12.0", path = "crates/cityjson-parquet"
 cityjson-lib            = { version = "0.12.0", path = "crates/cityjson-lib", default-features = false }
 cityjson-lib-ffi-core   = { version = "0.12.0", path = "crates/cityjson-lib/ffi/core", default-features = false }
 cityjson-index          = { version = "0.12.0", path = "crates/cityjson-index" }
-cityjson-index-ffi-core = { version = "0.12.0", path = "crates/cityjson-index/ffi/core" }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

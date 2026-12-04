@@ -47,8 +47,8 @@ impl BBox2D {
     #[must_use]
     pub fn center(&self) -> (f64, f64) {
         (
-            (self.min_x + self.max_x) * 0.5,
-            (self.min_y + self.max_y) * 0.5,
+            f64::midpoint(self.min_x, self.max_x),
+            f64::midpoint(self.min_y, self.max_y),
         )
     }
 

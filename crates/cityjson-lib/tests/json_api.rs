@@ -397,9 +397,9 @@ fn explicit_json_module_owns_serialization() -> cityjson_lib::Result<()> {
     let mut writer = Vec::new();
     json::to_writer(&mut writer, &model)?;
 
-    assert!(!bytes.is_empty());
-    assert!(!text.is_empty());
-    assert!(!writer.is_empty());
+    assert_ne!(bytes.len(), 0);
+    assert_ne!(text, "");
+    assert_ne!(writer.len(), 0);
 
     Ok(())
 }

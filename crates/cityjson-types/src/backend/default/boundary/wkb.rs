@@ -2129,7 +2129,7 @@ mod tests {
         assert_eq!(parsed.ewkb_type, EwkbType::MultiPolygon);
         assert_eq!(parsed.boundary.check_type(), BoundaryType::Solid);
         assert_eq!(raw_values(&parsed.boundary.shells), vec![0]);
-        assert!(parsed.boundary.solids.is_empty());
+        assert_eq!(parsed.boundary.solids.len(), 0);
     }
 
     #[test]

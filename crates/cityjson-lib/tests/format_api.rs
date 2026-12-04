@@ -40,7 +40,7 @@ fn json_boundary_roundtrips_through_the_core_module() {
     let roundtrip_value: Value =
         serde_json::from_slice(&roundtrip_bytes).expect("roundtrip bytes should be JSON");
 
-    assert!(!bytes.is_empty());
+    assert_ne!(bytes.len(), 0);
     assert_eq!(model_value, roundtrip_value);
 }
 
@@ -51,7 +51,7 @@ fn arrow_boundary_roundtrips_through_bytes_and_file() -> cityjson_lib::Result<()
 
     let bytes = cityjson_lib::arrow::to_vec(&model)?;
     let from_bytes = cityjson_lib::arrow::from_bytes(&bytes)?;
-    assert!(!bytes.is_empty());
+    assert_ne!(bytes.len(), 0);
     assert_same_transport_shape(&model, &from_bytes);
 
     let tempdir = tempfile::tempdir()?;
@@ -73,13 +73,13 @@ fn parquet_boundary_roundtrips_through_package_and_dataset() -> cityjson_lib::Re
     let package_path = tempdir.path().join("minimal.cityjson-parquet");
     let package_manifest = cityjson_lib::parquet::to_file(&package_path, &model)?;
     let from_package = cityjson_lib::parquet::from_file(&package_path)?;
-    assert!(!package_manifest.tables.is_empty());
+    assert_ne!(package_manifest.tables.len(), 0);
     assert_same_transport_shape(&model, &from_package);
 
     let dataset_path = tempdir.path().join("minimal.dataset");
     let dataset_manifest = cityjson_lib::parquet::to_dir(&dataset_path, &model)?;
     let from_dataset = cityjson_lib::parquet::from_dir(&dataset_path)?;
-    assert!(!dataset_manifest.tables.is_empty());
+    assert_ne!(dataset_manifest.tables.len(), 0);
     assert_same_transport_shape(&model, &from_dataset);
 
     Ok(())

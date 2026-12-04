@@ -80,10 +80,10 @@ fn boundary_to_columnar_exposes_flat_views() {
     let boundary: Boundary<u32> = nested.into();
     let col = boundary.to_columnar();
     assert_eq!(col.vertices.len(), 3);
-    assert!(col.ring_offsets.is_empty());
-    assert!(col.surface_offsets.is_empty());
-    assert!(col.shell_offsets.is_empty());
-    assert!(col.solid_offsets.is_empty());
+    assert_eq!(col.ring_offsets.len(), 0);
+    assert_eq!(col.surface_offsets.len(), 0);
+    assert_eq!(col.shell_offsets.len(), 0);
+    assert_eq!(col.solid_offsets.len(), 0);
 }
 
 #[test]

@@ -364,7 +364,7 @@ fn native_format_ffi_roundtrips_arrow_and_parquet() {
         cj_status_t::CJ_STATUS_SUCCESS
     );
     let arrow_bytes = bytes_to_vec(arrow_payload);
-    assert!(!arrow_bytes.is_empty());
+    assert_ne!(arrow_bytes.len(), 0);
 
     let mut arrow_handle = ptr::null_mut();
     assert_eq!(
@@ -554,7 +554,7 @@ fn copied_vertex_and_uv_buffers_are_owned_and_readable() {
         cj_model_copy_template_vertices(handle, &raw mut template_vertices),
         cj_status_t::CJ_STATUS_SUCCESS
     );
-    assert!(vertices_to_vec(template_vertices).is_empty());
+    assert_eq!(vertices_to_vec(template_vertices).len(), 0);
 
     let mut uvs = cj_uvs_t::default();
     assert_eq!(

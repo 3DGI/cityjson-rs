@@ -326,9 +326,7 @@ mod benches {
 
 fn main() {
     let params = params_from_env(DEFAULT_SIZE_MEMORY, FAST_SIZE_MEMORY);
-    let streaming = std::env::var("BENCH_STREAMING")
-        .ok()
-        .is_some_and(|value| value == "1");
+    let streaming = std::env::var("BENCH_STREAMING").is_ok_and(|value| value == "1");
     if streaming {
         benches::run_streaming(params);
     } else {

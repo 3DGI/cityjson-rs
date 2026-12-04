@@ -183,21 +183,21 @@ mod semantic_material_map {
         point_map.add_point(Some(ResourceId32::new(0, 0)));
         point_map.add_point(None);
         assert_eq!(point_map.points().len(), 2);
-        assert!(point_map.linestrings().is_empty());
-        assert!(point_map.surfaces().is_empty());
+        assert_eq!(point_map.linestrings().len(), 0);
+        assert_eq!(point_map.surfaces().len(), 0);
         assert!(point_map.points()[1].is_none());
 
         let mut line_map = Map::new();
         line_map.add_linestring(None);
         line_map.add_linestring(Some(ResourceId32::new(7, 0)));
-        assert!(line_map.points().is_empty());
+        assert_eq!(line_map.points().len(), 0);
         assert_eq!(line_map.linestrings().len(), 2);
-        assert!(line_map.surfaces().is_empty());
+        assert_eq!(line_map.surfaces().len(), 0);
         assert!(line_map.linestrings()[0].is_none());
 
         let surface_map = make_surface_map();
-        assert!(surface_map.points().is_empty());
-        assert!(surface_map.linestrings().is_empty());
+        assert_eq!(surface_map.points().len(), 0);
+        assert_eq!(surface_map.linestrings().len(), 0);
         assert_eq!(surface_map.surfaces().len(), 3);
         assert!(surface_map.surfaces()[2].is_none());
     }

@@ -52,7 +52,7 @@ impl fmt::Display for CityModelType {
 }
 
 impl CityModelType {
-    fn _from_str(value: &str) -> error::Result<CityModelType> {
+    fn parse(value: &str) -> error::Result<CityModelType> {
         match value {
             "CityJSON" => Ok(CityModelType::CityJSON),
             "CityJSONFeature" => Ok(CityModelType::CityJSONFeature),
@@ -68,7 +68,7 @@ impl TryFrom<&str> for CityModelType {
     type Error = Error;
 
     fn try_from(value: &str) -> Result<Self> {
-        CityModelType::_from_str(value)
+        CityModelType::parse(value)
     }
 }
 
@@ -76,7 +76,7 @@ impl TryFrom<String> for CityModelType {
     type Error = Error;
 
     fn try_from(value: String) -> Result<Self> {
-        CityModelType::_from_str(value.as_ref())
+        CityModelType::parse(value.as_ref())
     }
 }
 
@@ -90,7 +90,7 @@ pub enum CityJSONVersion {
 }
 
 impl CityJSONVersion {
-    fn _from_str(value: &str) -> error::Result<CityJSONVersion> {
+    fn parse(value: &str) -> error::Result<CityJSONVersion> {
         match value {
             "2.0" | "2.0.0" | "2.0.1" => Ok(CityJSONVersion::V2_0),
             _ => Err(Error::UnsupportedVersion(
@@ -115,7 +115,7 @@ impl TryFrom<&str> for CityJSONVersion {
     type Error = Error;
 
     fn try_from(value: &str) -> Result<Self> {
-        CityJSONVersion::_from_str(value)
+        CityJSONVersion::parse(value)
     }
 }
 
@@ -123,7 +123,7 @@ impl TryFrom<String> for CityJSONVersion {
     type Error = Error;
 
     fn try_from(value: String) -> Result<Self> {
-        CityJSONVersion::_from_str(value.as_ref())
+        CityJSONVersion::parse(value.as_ref())
     }
 }
 

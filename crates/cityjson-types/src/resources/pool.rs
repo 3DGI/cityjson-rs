@@ -644,9 +644,9 @@ mod tests_default_resource_pool {
         #[test]
         fn test_new_pool() {
             let pool = Pool::new();
-            assert!(pool.resources.is_empty());
-            assert!(pool.generations.is_empty());
-            assert!(pool.free_list.is_empty());
+            assert_eq!(pool.resources.len(), 0);
+            assert_eq!(pool.generations.len(), 0);
+            assert_eq!(pool.free_list.len(), 0);
         }
 
         /// Can we initialize a valid, empty pool with a custom capacity?
@@ -655,7 +655,7 @@ mod tests_default_resource_pool {
             let pool = Pool::with_capacity(10);
             assert_eq!(pool.resources.capacity(), 10);
             assert_eq!(pool.generations.capacity(), 10);
-            assert!(pool.free_list.is_empty());
+            assert_eq!(pool.free_list.len(), 0);
         }
     }
 
@@ -718,7 +718,7 @@ mod tests_default_resource_pool {
             // The free_list tracks vacant slots for reuse. After removal, the slot's
             // index is added to the free_list so it can be efficiently reused for
             // future additions instead of always growing the pool.
-            assert!(!pool.free_list.is_empty());
+            assert_ne!(pool.free_list.len(), 0);
         }
 
         /// Is the resource identifier invalidated after removing the resource from the
@@ -895,8 +895,8 @@ mod tests_default_resource_pool {
             // After clear, everything should be empty
             assert_eq!(pool.len(), 0);
             assert!(pool.is_empty());
-            assert!(pool.free_list.is_empty());
-            assert!(pool.generations.is_empty());
+            assert_eq!(pool.free_list.len(), 0);
+            assert_eq!(pool.generations.len(), 0);
 
             // Old IDs should no longer be valid
             assert_eq!(pool.get(id1), None);

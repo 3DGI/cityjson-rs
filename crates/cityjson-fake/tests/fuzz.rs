@@ -381,7 +381,7 @@ proptest! {
         if textures_enabled {
             assert_eq!(model.iter_textures().count(), count_value as usize);
             for (_, texture) in model.iter_textures() {
-                assert!(!texture.image().is_empty());
+                assert_ne!(texture.image(), "");
             }
         } else {
             assert_eq!(model.iter_textures().count(), 0);
@@ -503,7 +503,7 @@ proptest! {
             }
             builder.build()
         };
-        assert!(!material.name().is_empty());
+        assert_ne!(material.name(), "");
         assert_eq!(material.ambient_intensity().is_some(), material_ambient);
         assert_eq!(material.diffuse_color().is_some(), material_diffuse);
         assert_eq!(material.emissive_color().is_some(), material_emissive);
@@ -512,7 +512,7 @@ proptest! {
         assert_eq!(material.transparency().is_some(), material_transparency);
 
         let default_texture: Texture<OwnedStringStorage> = TextureBuilder::default().build();
-        assert!(!default_texture.image().is_empty());
+        assert_ne!(default_texture.image(), "");
 
         let mut texture_rng = SmallRng::seed_from_u64(2);
         let texture: Texture<OwnedStringStorage> = {
@@ -525,7 +525,7 @@ proptest! {
             }
             builder.build()
         };
-        assert!(!texture.image().is_empty());
+        assert_ne!(texture.image(), "");
         if texture_use_image {
             let expected_extension = match texture.image_type() {
                 ImageType::Png => "png",
