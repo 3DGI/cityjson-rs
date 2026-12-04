@@ -215,6 +215,7 @@ where
     Ok(())
 }
 
+/// Write a strict `CityJSONSeq` stream using the supplied scale and translation.
 pub fn write_cityjsonseq<I, W>(
     writer: W,
     base_root: &CityModel,
@@ -229,6 +230,7 @@ where
     write_cityjsonseq_refs(writer, base_root, features.iter(), transform)
 }
 
+/// Write borrowed features as `CityJSONSeq` using the supplied scale and translation.
 pub fn write_cityjsonseq_refs<'a, I, W>(
     writer: W,
     base_root: &CityModel,
@@ -239,19 +241,15 @@ where
     I: IntoIterator<Item = &'a CityModel>,
     W: Write,
 {
-    let options = cityjson_json::CityJsonSeqWriteOptions {
-        transform: cityjson_json::FeatureStreamTransform::Explicit(transform.clone()),
-        ..cityjson_json::CityJsonSeqWriteOptions::default()
+    let options = CityJsonSeqWriteOptions {
+        transform: FeatureStreamTransform::Explicit(transform.clone()),
+        ..CityJsonSeqWriteOptions::default()
     };
-    cityjson_json::write_feature_stream_with_base(
-        writer,
-        base_root,
-        features.into_iter().cloned(),
-        &options,
-    )
-    .map_err(Error::from)
+    write_cityjsonseq_with_options_refs(writer, base_root, features, &options)
 }
 
+/// Write a strict `CityJSONSeq` stream using the supplied scale and the minimum
+/// of the feature extent as the translation, or zero for an empty extent.
 pub fn write_cityjsonseq_auto_transform<I, W>(
     writer: W,
     base_root: &CityModel,
@@ -266,6 +264,8 @@ where
     write_cityjsonseq_auto_transform_refs(writer, base_root, features.iter(), scale)
 }
 
+/// Write borrowed features with the scale and translation policy of
+/// [`write_cityjsonseq_auto_transform`].
 pub fn write_cityjsonseq_auto_transform_refs<'a, I, W>(
     writer: W,
     base_root: &CityModel,
@@ -276,17 +276,55 @@ where
     I: IntoIterator<Item = &'a CityModel>,
     W: Write,
 {
-    let options = cityjson_json::CityJsonSeqWriteOptions {
-        transform: cityjson_json::FeatureStreamTransform::Auto { scale },
-        ..cityjson_json::CityJsonSeqWriteOptions::default()
+    let options = CityJsonSeqWriteOptions {
+        transform: FeatureStreamTransform::Auto { scale },
+        ..CityJsonSeqWriteOptions::default()
     };
-    cityjson_json::write_feature_stream_with_base(
-        writer,
-        base_root,
-        features.into_iter().cloned(),
-        &options,
-    )
-    .map_err(Error::from)
+    write_cityjsonseq_with_options_refs(writer, base_root, features, &options)
+}
+
+/// Write a strict `CityJSONSeq` stream with an explicit base root.
+///
+/// By default the base root supplies the output transform. If it has no
+/// transform, the writer uses a scale of `[0.0001; 3]` and the minimum of the
+/// feature extent as the translation, or zero for an empty extent. See
+/// [`FeatureStreamTransform`] for the explicit transform and scale policies.
+///
+/// # Errors
+///
+/// Returns an error for an invalid base root, invalid or duplicate feature
+/// items, or serialization failure.
+pub fn write_cityjsonseq_with_options<I, W>(
+    writer: W,
+    base_root: &CityModel,
+    features: I,
+    options: &CityJsonSeqWriteOptions,
+) -> Result<CityJsonSeqWriteReport>
+where
+    I: IntoIterator<Item = CityModel>,
+    W: Write,
+{
+    cityjson_json::write_feature_stream_with_base(writer, base_root, features, options)
+        .map_err(Error::from)
+}
+
+/// Write borrowed features with the options of [`write_cityjsonseq_with_options`].
+///
+/// # Errors
+///
+/// Returns an error for an invalid base root, invalid or duplicate feature
+/// items, or serialization failure.
+pub fn write_cityjsonseq_with_options_refs<'a, I, W>(
+    writer: W,
+    base_root: &CityModel,
+    features: I,
+    options: &CityJsonSeqWriteOptions,
+) -> Result<CityJsonSeqWriteReport>
+where
+    I: IntoIterator<Item = &'a CityModel>,
+    W: Write,
+{
+    write_cityjsonseq_with_options(writer, base_root, features.into_iter().cloned(), options)
 }
 
 pub fn to_vec(model: &CityModel) -> Result<Vec<u8>> {

@@ -179,6 +179,53 @@ exercised in the automated test suite.
     payload = serialize_feature_stream_bytes([feature_a, feature_b])
     ```
 
+## Rewrite CityJSONSeq On A Shared Grid
+
+The strict CityJSONSeq writer encodes each feature's world coordinates as
+integers on one output grid. An explicit transform supplies both scale and
+translation. An explicit scale uses the feature extent minima for translation.
+When the scale is omitted, the writer reuses both scale and translation from
+the supplied base root, including for mixed-source features. If the base root
+has no transform, the writer uses 0.0001 on each axis and the feature extent
+minima. An empty extent gives a zero translation when deriving the origin.
+Coordinates between grid points round to the selected grid.
+
+=== "Rust"
+    ```rust
+    use cityjson_lib::json::{self, CityJsonSeqWriteOptions};
+
+    let source = std::fs::read("tiles.city.jsonl")?;
+    let header = source.split(|&byte| byte == b'\n').next().unwrap_or_default();
+    let base = json::from_slice(header)?;
+    let features = json::read_cityjsonseq(source.as_slice())?
+        .collect::<cityjson_lib::Result<Vec<_>>>()?;
+
+    let mut rewritten = Vec::new();
+    json::write_cityjsonseq_with_options_refs(
+        &mut rewritten, &base, &features, &CityJsonSeqWriteOptions::default(),
+    )?;
+
+    let mut rescaled = Vec::new();
+    json::write_cityjsonseq_auto_transform_refs(&mut rescaled, &base, &features, [0.001; 3])?;
+    # Ok::<(), cityjson_lib::Error>(())
+    ```
+
+=== "Python"
+    ```python
+    from pathlib import Path
+
+    from cityjson_lib import AutoTransformOptions, CityModel, write_cityjsonseq_auto_transform_bytes
+
+    header, *lines = Path("tiles.city.jsonl").read_bytes().splitlines()
+    base = CityModel.parse_document_bytes(header)
+    features = [CityModel.parse_feature_with_base_bytes(line, header) for line in lines]
+
+    rewritten = write_cityjsonseq_auto_transform_bytes(base, features)
+    rescaled = write_cityjsonseq_auto_transform_bytes(
+        base, features, AutoTransformOptions(scale=(0.001, 0.001, 0.001))
+    )
+    ```
+
 === "C++"
     ```cpp
     std::array<const cityjson_lib::Model*, 2> models{&feature_a, &feature_b};

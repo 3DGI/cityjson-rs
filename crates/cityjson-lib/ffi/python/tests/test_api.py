@@ -143,6 +143,33 @@ class CityJSONSeqTransformPrecisionTest(unittest.TestCase):
             self.PLANARITY_NORMAL_TOLERANCE_DEGREES,
             "The auto-transform rewrite made the roof face non-planar",
         )
+        source_header, source_feature = map(json.loads, self.source.splitlines())
+        header, feature = map(json.loads, payload.splitlines())
+        self.assertEqual(header["transform"], source_header["transform"])
+        self.assertEqual(len(feature["vertices"]), 18)
+        self.assertEqual(feature["vertices"], source_feature["vertices"])
+        for vertex in feature["vertices"]:
+            for coordinate in vertex:
+                self.assertIs(type(coordinate), int)
+
+    def test_auto_writer_without_scale_respects_non_scale_options(self) -> None:
+        payload = write_cityjsonseq_auto_transform_bytes(
+            self.base, [self.feature], AutoTransformOptions(trailing_newline=False)
+        )
+        default_payload = write_cityjsonseq_auto_transform_bytes(self.base, [self.feature])
+        self.assertTrue(default_payload.endswith(b"\n"))
+        self.assertEqual(payload + b"\n", default_payload)
+
+    def test_auto_writer_respects_explicit_legacy_scale(self) -> None:
+        payload = write_cityjsonseq_auto_transform_bytes(
+            self.base, [self.feature], AutoTransformOptions(scale=(0.001, 0.001, 0.001))
+        )
+        header = json.loads(payload.splitlines()[0])
+        self.assertEqual(header["transform"]["scale"], [0.001, 0.001, 0.001])
+        for actual, expected in zip(
+            header["transform"]["translate"], (121450.6731, 491329.299, 1.779), strict=True
+        ):
+            self.assertAlmostEqual(actual, expected)
 
     def test_auto_writer_preserves_solid_validity_with_val3dity(self) -> None:
         validator = shutil.which(os.environ.get("EXE_PATH_VAL3DITY", "val3dity"))

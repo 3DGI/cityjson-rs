@@ -766,6 +766,16 @@ enum cj_status_t cj_model_serialize_feature_stream(const struct cj_model_t *cons
                                                    struct cj_json_write_options_t options,
                                                    struct cj_bytes_t *out_bytes);
 
+/**
+ * Serialize a `CityJSONSeq` stream using the base root's transform when available.
+ * Otherwise use a scale of `0.0001` on each axis and an extent-derived translation.
+ */
+enum cj_status_t cj_model_serialize_cityjsonseq(const struct cj_model_t *base_root,
+                                                const struct cj_model_t *const *features,
+                                                uintptr_t feature_count,
+                                                struct cj_cityjsonseq_write_options_t options,
+                                                struct cj_bytes_t *out_bytes);
+
 enum cj_status_t cj_model_serialize_cityjsonseq_with_transform(const struct cj_model_t *base_root,
                                                                const struct cj_model_t *const *features,
                                                                uintptr_t feature_count,

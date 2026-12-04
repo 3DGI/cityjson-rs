@@ -15,9 +15,8 @@ use cityjson_lib::cityjson_types::v2_0::{
     ContactType, Extension, Geometry, GeometryType, ImageType, LoD, Material, RGB, RGBA, Semantic,
     SemanticType, StoredGeometryParts, Texture, TextureType, Transform, WrapMode,
 };
-use cityjson_lib::{
-    CityJSONVersion, CityModel, Error, cityjson_types::CityModelType, json::RootKind,
-};
+use cityjson_lib::json::{CityJsonSeqWriteOptions, FeatureStreamTransform, RootKind};
+use cityjson_lib::{CityJSONVersion, CityModel, Error, cityjson_types::CityModelType};
 
 use crate::abi::{
     cj_affine_transform_4x4_t, cj_bbox_t, cj_bytes_list_t, cj_bytes_t,
@@ -2300,6 +2299,58 @@ pub extern "C" fn cj_model_serialize_feature_stream(
     }))
 }
 
+impl From<cj_cityjsonseq_write_options_t> for CityJsonSeqWriteOptions {
+    fn from(options: cj_cityjsonseq_write_options_t) -> Self {
+        Self {
+            validate_default_themes: options.validate_default_themes,
+            trailing_newline: options.trailing_newline,
+            update_metadata_geographical_extent: options.update_metadata_geographical_extent,
+            ..Self::default()
+        }
+    }
+}
+
+fn serialize_cityjsonseq(
+    base_root: *const cj_model_t,
+    features: *const *const cj_model_t,
+    feature_count: usize,
+    options: &CityJsonSeqWriteOptions,
+    out_bytes: *mut cj_bytes_t,
+) -> cj_status_t {
+    ffi_status(run_ffi::<(), AbiError, _>(|| {
+        let base_root = required_model_ref(base_root)?;
+        let feature_refs = required_model_refs(features, feature_count, "features")?;
+
+        let mut buffer = Vec::new();
+        cityjson_lib::json::write_cityjsonseq_with_options_refs(
+            &mut buffer,
+            base_root,
+            feature_refs,
+            options,
+        )?;
+        write_bytes(out_bytes, buffer)
+    }))
+}
+
+/// Serialize a `CityJSONSeq` stream using the base root's transform when available.
+/// Otherwise use a scale of `0.0001` on each axis and an extent-derived translation.
+#[unsafe(no_mangle)]
+pub extern "C" fn cj_model_serialize_cityjsonseq(
+    base_root: *const cj_model_t,
+    features: *const *const cj_model_t,
+    feature_count: usize,
+    options: cj_cityjsonseq_write_options_t,
+    out_bytes: *mut cj_bytes_t,
+) -> cj_status_t {
+    serialize_cityjsonseq(
+        base_root,
+        features,
+        feature_count,
+        &options.into(),
+        out_bytes,
+    )
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn cj_model_serialize_cityjsonseq_with_transform(
     base_root: *const cj_model_t,
@@ -2309,21 +2360,11 @@ pub extern "C" fn cj_model_serialize_cityjsonseq_with_transform(
     options: cj_cityjsonseq_write_options_t,
     out_bytes: *mut cj_bytes_t,
 ) -> cj_status_t {
-    ffi_status(run_ffi::<(), AbiError, _>(|| {
-        let base_root = required_model_ref(base_root)?;
-        let feature_refs = required_model_refs(features, feature_count, "features")?;
-        let transform = transform_from_abi(transform);
-        let _ = options;
-
-        let mut buffer = Vec::new();
-        cityjson_lib::json::write_cityjsonseq_refs(
-            &mut buffer,
-            base_root,
-            feature_refs,
-            &transform,
-        )?;
-        write_bytes(out_bytes, buffer)
-    }))
+    let options = CityJsonSeqWriteOptions {
+        transform: FeatureStreamTransform::Explicit(transform_from_abi(transform)),
+        ..options.into()
+    };
+    serialize_cityjsonseq(base_root, features, feature_count, &options, out_bytes)
 }
 
 #[unsafe(no_mangle)]
@@ -2334,24 +2375,15 @@ pub extern "C" fn cj_model_serialize_cityjsonseq_auto_transform(
     options: cj_cityjsonseq_auto_transform_options_t,
     out_bytes: *mut cj_bytes_t,
 ) -> cj_status_t {
-    ffi_status(run_ffi::<(), AbiError, _>(|| {
-        let base_root = required_model_ref(base_root)?;
-        let feature_refs = required_model_refs(features, feature_count, "features")?;
-        let _ = (
-            options.validate_default_themes,
-            options.trailing_newline,
-            options.update_metadata_geographical_extent,
-        );
-
-        let mut buffer = Vec::new();
-        cityjson_lib::json::write_cityjsonseq_auto_transform_refs(
-            &mut buffer,
-            base_root,
-            feature_refs,
-            [options.scale_x, options.scale_y, options.scale_z],
-        )?;
-        write_bytes(out_bytes, buffer)
-    }))
+    let options = CityJsonSeqWriteOptions {
+        transform: FeatureStreamTransform::Auto {
+            scale: [options.scale_x, options.scale_y, options.scale_z],
+        },
+        validate_default_themes: options.validate_default_themes,
+        trailing_newline: options.trailing_newline,
+        update_metadata_geographical_extent: options.update_metadata_geographical_extent,
+    };
+    serialize_cityjsonseq(base_root, features, feature_count, &options, out_bytes)
 }
 
 #[unsafe(no_mangle)]

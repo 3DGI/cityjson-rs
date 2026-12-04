@@ -584,7 +584,7 @@ fn write_feature_stream_writes_header_and_features() {
         &json!({
             "type": "CityJSON",
             "version": "2.0",
-            "transform":{"scale":[0.5,0.5,1.0],"translate":[10.0,20.0,30.0]},
+            "transform":{"scale":[0.25,0.5,1.0],"translate":[10.0,20.0,30.0]},
             "metadata": {
                 "title": "base-root"
             },
@@ -619,10 +619,75 @@ fn write_feature_stream_writes_header_and_features() {
     let items = stream_items(&output);
 
     assert_eq!(report.feature_count, 1);
+    assert_eq!(Some(&report.transform), base.transform());
     assert_eq!(items[0]["type"], "CityJSON");
     assert_eq!(items[0]["metadata"]["title"], "base-root");
+    assert_eq!(
+        items[0]["transform"],
+        json!({"scale": [0.25, 0.5, 1.0], "translate": [10.0, 20.0, 30.0]})
+    );
     assert_eq!(items[1]["type"], "CityJSONFeature");
     assert_eq!(items[1]["id"], "building-1");
+    assert_eq!(items[1]["vertices"], json!([[10, 20, 30]]));
+}
+
+#[test]
+fn write_feature_stream_default_derives_grid_after_clearing_transform() {
+    let mut base = read_model_str(
+        r#"{
+            "type":"CityJSON",
+            "version":"2.0",
+            "transform":{"scale":[0.025,0.5,0.125],"translate":[2.0,20.0,3.125]},
+            "CityObjects":{},
+            "vertices":[]
+        }"#,
+    );
+    let mut feature = read_feature_with_base_str(
+        r#"{
+            "type":"CityJSONFeature",
+            "id":"f1",
+            "CityObjects":{"f1":{"type":"Building","geometry":[{"type":"MultiPoint","boundaries":[0,1]}]}},
+            "vertices":[[4,2,0],[0,0,8]]
+        }"#,
+        &base,
+    )
+    .unwrap();
+    // Export from world coordinates after discarding the original grid.
+    base.clear_transform();
+    feature.clear_transform();
+    let options = CityJsonSeqWriteOptions::default();
+
+    let mut derived = Vec::new();
+    let mut explicit_base = Vec::new();
+    write_feature_stream(&mut derived, [feature.clone()], &options).unwrap();
+    write_feature_stream_with_base(&mut explicit_base, &base, [feature], &options).unwrap();
+
+    for output in [derived, explicit_base] {
+        let items = stream_items(&output);
+        assert_eq!(
+            items[0]["transform"],
+            json!({"scale": [0.0001, 0.0001, 0.0001], "translate": [2.0, 20.0, 3.125]})
+        );
+        assert_eq!(
+            items[1]["vertices"],
+            json!([[1000, 10000, 0], [0, 0, 10000]])
+        );
+    }
+}
+
+#[test]
+fn write_feature_stream_default_uses_zero_origin_for_empty_extent() {
+    let mut output = Vec::new();
+    let report =
+        write_feature_stream(&mut output, [], &CityJsonSeqWriteOptions::default()).unwrap();
+
+    assert!(report.geographical_extent.is_none());
+    let items = stream_items(&output);
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        items[0]["transform"],
+        json!({"scale": [0.0001, 0.0001, 0.0001], "translate": [0.0, 0.0, 0.0]})
+    );
 }
 
 #[test]
@@ -702,7 +767,7 @@ fn write_feature_stream_with_base_accepts_incompatible_feature_metadata() {
         &json!({
             "type": "CityJSON",
             "version": "2.0",
-            "transform":{"scale":[1.0,1.0,1.0],"translate":[0.0,0.0,0.0]},
+            "transform":{"scale":[0.25,0.5,2.0],"translate":[10.0,20.0,30.0]},
             "metadata": {
                 "title": "tile-debug-stream"
             },
@@ -715,7 +780,7 @@ fn write_feature_stream_with_base_accepts_incompatible_feature_metadata() {
         &json!({
             "type": "CityJSON",
             "version": "2.0",
-            "transform":{"scale":[0.001,0.001,0.001],"translate":[113_994.269,471_970.12,-5.829]},
+            "transform":{"scale":[0.125,0.25,1.0],"translate":[10.0,20.0,30.0]},
             "metadata": {
                 "identifier": "0",
                 "referenceSystem": "EPSG:7415"
@@ -729,7 +794,7 @@ fn write_feature_stream_with_base_accepts_incompatible_feature_metadata() {
         &json!({
             "type": "CityJSON",
             "version": "2.0",
-            "transform":{"scale":[0.001,0.001,0.001],"translate":[113_830.949,473_978.031,-5.825]},
+            "transform":{"scale":[2.0,2.0,2.0],"translate":[14.0,22.0,32.0]},
             "metadata": {
                 "identifier": "13",
                 "referenceSystem": "EPSG:7415"
@@ -745,10 +810,11 @@ fn write_feature_stream_with_base_accepts_incompatible_feature_metadata() {
             "id": "building-1",
             "CityObjects": {
                 "building-1": {
-                    "type": "Building"
+                    "type": "Building",
+                    "geometry": [{"type":"MultiPoint","boundaries":[0]}]
                 }
             },
-            "vertices": []
+            "vertices": [[3,3,3]]
         })
         .to_string(),
         &base_a,
@@ -760,10 +826,11 @@ fn write_feature_stream_with_base_accepts_incompatible_feature_metadata() {
             "id": "building-2",
             "CityObjects": {
                 "building-2": {
-                    "type": "Building"
+                    "type": "Building",
+                    "geometry": [{"type":"MultiPoint","boundaries":[0]}]
                 }
             },
-            "vertices": []
+            "vertices": [[1,1,1]]
         })
         .to_string(),
         &base_b,
@@ -775,20 +842,24 @@ fn write_feature_stream_with_base_accepts_incompatible_feature_metadata() {
         &mut output,
         &output_base,
         [feature_a, feature_b],
-        &CityJsonSeqWriteOptions {
-            transform: FeatureStreamTransform::Explicit(Transform::new()),
-            ..CityJsonSeqWriteOptions::default()
-        },
+        &CityJsonSeqWriteOptions::default(),
     )
     .unwrap();
     let items = stream_items(&output);
 
     assert_eq!(report.feature_count, 2);
+    assert_eq!(Some(&report.transform), output_base.transform());
     assert_eq!(items.len(), 3);
     assert_eq!(items[0]["metadata"]["title"], "tile-debug-stream");
+    assert_eq!(
+        items[0]["transform"],
+        json!({"scale": [0.25, 0.5, 2.0], "translate": [10.0, 20.0, 30.0]})
+    );
     assert!(items[0]["metadata"].get("identifier").is_none());
     assert_eq!(items[1]["id"], "building-1");
     assert_eq!(items[2]["id"], "building-2");
+    assert_eq!(items[1]["vertices"], json!([[2, 2, 2]]));
+    assert_eq!(items[2]["vertices"], json!([[24, 8, 2]]));
 }
 
 #[test]

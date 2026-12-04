@@ -42,10 +42,18 @@ pub struct CityJsonSeqWriteReport {
     pub cityobject_count: usize,
 }
 
+const DEFAULT_FEATURE_STREAM_SCALE: [f64; 3] = [0.0001; 3];
+
+/// Grid selection for quantizing world coordinates in a `CityJSONSeq` stream.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FeatureStreamTransform {
+    /// Use the supplied scale and translation.
     Explicit(Transform),
+    /// Use the supplied scale with the minimum of the feature extent as the origin.
     Auto { scale: [f64; 3] },
+    /// Reuse the header transform, or use a scale of `[0.0001; 3]` with the minimum
+    /// of the feature extent as the origin. An empty extent gives a zero origin.
+    FromHeader,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,9 +67,7 @@ pub struct CityJsonSeqWriteOptions {
 impl Default for CityJsonSeqWriteOptions {
     fn default() -> Self {
         Self {
-            transform: FeatureStreamTransform::Auto {
-                scale: [0.001, 0.001, 0.001],
-            },
+            transform: FeatureStreamTransform::FromHeader,
             validate_default_themes: true,
             trailing_newline: true,
             update_metadata_geographical_extent: true,
@@ -234,6 +240,9 @@ pub fn to_vec(model: &OwnedCityModel, options: &WriteOptions) -> Result<Vec<u8>>
 
 /// Write a strict `CityJSONSeq` stream from feature models.
 ///
+/// Default options reuse the first validated feature's transform when deriving
+/// the header. See [`FeatureStreamTransform`] for fallback and override policies.
+///
 /// # Errors
 ///
 /// Returns an error if the feature models do not share compatible root state,
@@ -261,7 +270,9 @@ where
 ///
 /// The feature items themselves do not carry root-level state such as metadata,
 /// extensions, appearance, or geometry templates. Use this when the caller has
-/// already chosen the aggregate root state for the output stream.
+/// already chosen the aggregate root state for the output stream. Default options
+/// use the base root's transform as the output grid, including for mixed-source
+/// features. See [`FeatureStreamTransform`] for fallback and override policies.
 ///
 /// # Errors
 ///
@@ -314,18 +325,26 @@ where
     }
     let feature_refs: Vec<_> = features.iter().collect();
     let geographical_extent = collect_features_extent(&feature_refs);
+    let header_model = match header_source {
+        FeatureStreamHeaderSource::DeriveFromFeatures => feature_refs.first().copied(),
+        FeatureStreamHeaderSource::ExplicitBase(base_root) => Some(base_root),
+    };
     let transform = match &options.transform {
         FeatureStreamTransform::Explicit(transform) => transform.clone(),
-        FeatureStreamTransform::Auto { scale } => auto_transform(&feature_refs, *scale),
+        FeatureStreamTransform::Auto { scale } => {
+            auto_transform(geographical_extent.as_ref(), *scale)
+        }
+        FeatureStreamTransform::FromHeader => header_model
+            .and_then(OwnedCityModel::transform)
+            .cloned()
+            .unwrap_or_else(|| {
+                auto_transform(geographical_extent.as_ref(), DEFAULT_FEATURE_STREAM_SCALE)
+            }),
     };
     let metadata_geographical_extent = if options.update_metadata_geographical_extent {
         geographical_extent.as_ref()
     } else {
         None
-    };
-    let header_model = match header_source {
-        FeatureStreamHeaderSource::DeriveFromFeatures => feature_refs.first().copied(),
-        FeatureStreamHeaderSource::ExplicitBase(base_root) => Some(base_root),
     };
     let header_root =
         build_feature_stream_header(header_model, &transform, metadata_geographical_extent)?;
@@ -578,13 +597,11 @@ fn validate_feature_model_items(
     Ok(())
 }
 
-fn auto_transform(features: &[&OwnedCityModel], scale: [f64; 3]) -> Transform {
-    let extent = collect_features_extent(features);
+fn auto_transform(extent: Option<&BBox>, scale: [f64; 3]) -> Transform {
     let mut transform = Transform::new();
     transform.set_scale(scale);
-    transform.set_translate(extent.as_ref().map_or([0.0, 0.0, 0.0], |bbox| {
-        [bbox.min_x(), bbox.min_y(), bbox.min_z()]
-    }));
+    transform
+        .set_translate(extent.map_or([0.0; 3], |bbox| [bbox.min_x(), bbox.min_y(), bbox.min_z()]));
     transform
 }
 

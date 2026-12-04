@@ -10,7 +10,9 @@ from cityjson_lib._ffi import (
     AffineTransform4x4Struct,
     BBoxStruct,
     CityJSONSeqAutoTransformOptionsPayload,
+    CityJSONSeqAutoTransformOptionsStruct,
     CityJSONSeqWriteOptionsPayload,
+    CityJSONSeqWriteOptionsStruct,
     CityObjectIdStruct,
     ContactRole,
     ContactType,
@@ -226,7 +228,7 @@ class CityJSONSeqWriteOptions:
     trailing_newline: bool = True
     update_metadata_geographical_extent: bool = True
 
-    def to_native(self):
+    def to_native(self) -> CityJSONSeqWriteOptionsStruct:
         return _ffi.cityjsonseq_write_options(
             CityJSONSeqWriteOptionsPayload(
                 validate_default_themes=self.validate_default_themes,
@@ -238,12 +240,26 @@ class CityJSONSeqWriteOptions:
 
 @dataclass(frozen=True)
 class AutoTransformOptions:
-    scale: tuple[float, float, float] = (0.001, 0.001, 0.001)
+    """Choose a CityJSONSeq grid and configure stream serialization.
+
+    With `scale=None`, reuse the base root's transform when available.
+    Otherwise the default scale is 0.0001 on each axis. A supplied scale
+    or the fallback scale uses the feature extent minima as the translation,
+    with zero translation for an empty extent.
+    """
+
+    scale: tuple[float, float, float] | None = None
     validate_default_themes: bool = True
     trailing_newline: bool = True
     update_metadata_geographical_extent: bool = True
 
-    def to_native(self):
+    def to_native(self) -> CityJSONSeqWriteOptionsStruct | CityJSONSeqAutoTransformOptionsStruct:
+        if self.scale is None:
+            return CityJSONSeqWriteOptions(
+                validate_default_themes=self.validate_default_themes,
+                trailing_newline=self.trailing_newline,
+                update_metadata_geographical_extent=self.update_metadata_geographical_extent,
+            ).to_native()
         return _ffi.cityjsonseq_auto_transform_options(
             CityJSONSeqAutoTransformOptionsPayload(
                 scale=self.scale,
@@ -1064,6 +1080,7 @@ def write_cityjsonseq_with_transform(
     transform: Transform,
     options: CityJSONSeqWriteOptions | None = None,
 ) -> str:
+    """Write CityJSONSeq text using the supplied scale and translation."""
     return write_cityjsonseq_with_transform_bytes(
         base_root,
         features,
@@ -1078,6 +1095,7 @@ def write_cityjsonseq_with_transform_bytes(
     transform: Transform,
     options: CityJSONSeqWriteOptions | None = None,
 ) -> bytes:
+    """Write CityJSONSeq bytes using the supplied scale and translation."""
     payload = (
         options.to_native()
         if options is not None
@@ -1097,6 +1115,7 @@ def write_cityjsonseq_auto_transform(
     features: list[CityModel],
     options: AutoTransformOptions | None = None,
 ) -> str:
+    """Write CityJSONSeq text using the grid selected by `options`."""
     return write_cityjsonseq_auto_transform_bytes(
         base_root,
         features,
@@ -1109,11 +1128,14 @@ def write_cityjsonseq_auto_transform_bytes(
     features: list[CityModel],
     options: AutoTransformOptions | None = None,
 ) -> bytes:
-    payload = (
-        options.to_native()
-        if options is not None
-        else AutoTransformOptions().to_native()
-    )
+    """Write CityJSONSeq bytes using the grid selected by `options`.
+
+    Omitting options or leaving `scale=None` reuses the base root transform.
+    A missing base root transform selects a scale of 0.0001 on all axes.
+    An explicit scale or the fallback scale derives translation from the
+    feature extent, with zero translation for an empty extent.
+    """
+    payload = (options if options is not None else AutoTransformOptions()).to_native()
     handles = [model._require_handle() for model in features]
     return _ffi.serialize_cityjsonseq_auto_transform(
         base_root._require_handle(),

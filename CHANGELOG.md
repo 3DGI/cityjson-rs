@@ -17,6 +17,12 @@ crate in the workspace to the same version.
 
 ### Changed
 
+- CityJSONSeq writers reuse the header's scale and translation when the caller
+  omits the scale. Headers without a transform use 0.0001 on each axis with
+  extent-derived translation. In Python, `AutoTransformOptions.scale` now
+  defaults to `None`. An explicit scale still derives translation from the
+  extent, and an explicit transform supplies both scale and translation.
+  The C ABI and Python writers now apply the supplied stream options.
 - `cityjson-index` exact LoD selection now accepts multiple values: Rust
   `LodSelection::Exact(Vec<String>)`, Python `LodSelection.Exact(Sequence[str])`,
   and C `cjx_lod_selection_t.exact_lods` string lists. Empty selections are

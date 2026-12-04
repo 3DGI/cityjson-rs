@@ -609,6 +609,14 @@ class FfiLibrary:
             POINTER(BytesStruct),
         ]
         self._lib.cj_model_serialize_feature_stream.restype = c_int
+        self._lib.cj_model_serialize_cityjsonseq.argtypes = [
+            c_void_p,
+            POINTER(c_void_p),
+            c_size_t,
+            CityJSONSeqWriteOptionsStruct,
+            POINTER(BytesStruct),
+        ]
+        self._lib.cj_model_serialize_cityjsonseq.restype = c_int
         self._lib.cj_model_serialize_cityjsonseq_with_transform.argtypes = [
             c_void_p,
             POINTER(c_void_p),
@@ -1513,12 +1521,16 @@ class FfiLibrary:
         self,
         base_root_handle: int,
         feature_handles: list[int],
-        options: CityJSONSeqAutoTransformOptionsStruct,
+        options: CityJSONSeqWriteOptionsStruct | CityJSONSeqAutoTransformOptionsStruct,
     ) -> bytes:
         payload = BytesStruct()
         array = self._handle_array(feature_handles)
+        if isinstance(options, CityJSONSeqWriteOptionsStruct):
+            serialize = self._lib.cj_model_serialize_cityjsonseq
+        else:
+            serialize = self._lib.cj_model_serialize_cityjsonseq_auto_transform
         self._raise_if_error(
-            self._lib.cj_model_serialize_cityjsonseq_auto_transform(
+            serialize(
                 c_void_p(base_root_handle),
                 array,
                 len(feature_handles),

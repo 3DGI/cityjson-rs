@@ -95,16 +95,20 @@ let features = read_feature_stream(Cursor::new(seq.as_bytes()), &ReadOptions::de
 # Ok::<(), cityjson_json::Error>(())
 ```
 
-Write a strict `CityJSONSeq` stream from feature models. The writer derives the
-header from their shared root state and quantizes vertices with explicit
-options:
+Write a strict `CityJSONSeq` stream from feature models. The default writer
+reuses the first feature's transform when deriving the header.
+`write_feature_stream_with_base` uses the supplied base root's transform.
+When the header source has no transform, the scale is `[0.0001; 3]` and
+the translation is the minimum of the feature extent on each axis.
+An empty extent uses zero translation. Set `FeatureStreamTransform::Auto`
+to supply a scale with extent-derived translation, or
+`FeatureStreamTransform::Explicit` to supply both scale and translation.
 
 ```rust
 use cityjson_json::v2_0::{
-    CityJsonSeqWriteOptions, FeatureStreamTransform, ReadOptions, read_feature_with_base,
-    read_model, write_feature_stream,
+    CityJsonSeqWriteOptions, ReadOptions, read_feature_with_base, read_model,
+    write_feature_stream,
 };
-use cityjson_types::v2_0::Transform;
 
 let base_input = br#"{"type":"CityJSON","version":"2.0","transform":{"scale":[0.001,0.001,0.001],"translate":[0.0,0.0,0.0]},"CityObjects":{},"vertices":[]}"#;
 let base = read_model(base_input, &ReadOptions::default())?;
@@ -118,10 +122,7 @@ let mut output: Vec<u8> = Vec::new();
 let report = write_feature_stream(
     &mut output,
     [feature],
-    &CityJsonSeqWriteOptions {
-        transform: FeatureStreamTransform::Explicit(Transform::new()),
-        ..CityJsonSeqWriteOptions::default()
-    },
+    &CityJsonSeqWriteOptions::default(),
 )?;
 // report.feature_count == 1, report.geographical_extent covers all feature vertices
 # Ok::<(), cityjson_json::Error>(())
