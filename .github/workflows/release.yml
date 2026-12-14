@@ -54,6 +54,12 @@ jobs:
         env:
           RELEASE_COMMIT: ${{ steps.tag.outputs.commit }}
         run: |
+          # One-time recovery for the removed corpus renderer. Build from the tag.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "${{ steps.tag.outputs.tag }}" == v0.12.2 ]]; then
+            test "$RELEASE_COMMIT" = d0e4cd25c0cf2abb723b3706d02d03241275195d
+            git diff --exit-code "$RELEASE_COMMIT" "$GITHUB_SHA" -- . ':!.github/workflows/ci.yml' ':!.github/workflows/release.yml'
+            RELEASE_COMMIT="$GITHUB_SHA"
+          fi
           deadline=$((SECONDS + 3600))
           while (( SECONDS < deadline )); do
             result=$(gh run list \

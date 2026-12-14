@@ -96,6 +96,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: 3DGI/cityjson-corpus
+          ref: 90fd9dfd3f2bf305ff935e5b2717bd261733a668
           path: cityjson-corpus
           sparse-checkout: |
             artifacts
@@ -104,12 +105,9 @@ jobs:
             schemas
             scripts
           sparse-checkout-cone-mode: true
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.x"
-      - name: Render corpus correctness index
-        working-directory: cityjson-corpus
-        run: python scripts/render_correctness_index.py
+      - name: Check committed corpus correctness index
+        shell: bash
+        run: test -s cityjson-corpus/artifacts/correctness-index.json
       - uses: ./.github/actions/setup-proj
       - name: Install Rust toolchain
         if: matrix.os != 'windows'
