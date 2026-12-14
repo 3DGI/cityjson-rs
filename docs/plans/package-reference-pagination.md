@@ -1,6 +1,17 @@
 # Package reference pagination in building_surfaces
 
-**Split the first-page and continuation queries in `CityIndex::package_ref_page_after_record_id`.** On a copy of the full production index, the optional cursor predicate caused SQLite 3.45.1 to scan the packages table. A direct primary-key comparison reduced the median time for the last 1,000 rows from 1,075 ms to 3.37 ms. The released Python API showed the same slowdown with increasing cursor position. The proposed Rust change and its end-to-end benefit still need validation.
+**Split the first-page and continuation queries in `CityIndex::package_ref_page_after_record_id`.** On a copy of the full production index, the optional cursor predicate caused SQLite 3.45.1 to scan the packages table. A direct primary-key comparison reduced the median time for the last 1,000 rows from 1,075 ms to 3.37 ms. The released Python API showed the same slowdown with increasing cursor position. The 0.12.2 candidate uses a primary-key seek for continuation pages. Production end-to-end performance remains unmeasured.
+
+## Local verification on 14 December 2026
+
+Bundled SQLite 3.50.2 reported `SEARCH p USING INTEGER PRIMARY KEY (rowid>?)` and 310 progress callbacks for both cursor depths. Release-mode Python wheels traversed the same synthetic CityJSONSeq index with 500,003 consecutive IDs, one path, and a box for every package. Each row below reports medians across three runs. Page samples cover the first, middle and last 100 full pages. Total time includes path resolution, checking IDs and hashing ordered ID/path pairs.
+
+| Wheel | Early / middle / late page (ms) | All reference fetches (s) | Paths (s) | Total (s) |
+| --- | --- | --- | --- | --- |
+| 0.12.1 | 3.52 / 6.82 / 10.04 | 3.50 | 1.70 | 5.30 |
+| 0.12.2 | 2.73 / 2.80 / 2.77 | 1.60 | 1.59 | 3.27 |
+
+All six runs produced SHA-256 `baa773d79daadf4b27a3924467d0198ce60f358e97b9f706da71856fc4af911e`. These local results exclude reindexing and geometry reads.
 
 ## Production evidence
 
@@ -35,20 +46,20 @@ Worker PSS was about 10.9 GiB each at 14:38. Parent proportional set size (PSS) 
 
 ## Deterministic regression benchmark
 
-The existing `bench-index` operation `full_scan_reference_iteration` times a complete 512-row-page traversal. Retain it for overall throughput. Isolate the regression with the new opt-in test in [lib.rs](../../crates/cityjson-index/src/lib.rs). Run from the repository root.
+The existing `bench-index` operation `full_scan_reference_iteration` times a complete 512-row-page traversal. Retain it for overall throughput. Isolate the regression with the regression test in [lib.rs](../../crates/cityjson-index/src/lib.rs). Run from the repository root.
 
 ```sh
-cargo test -p cityjson-index --lib package_page_work_is_independent -- --ignored --nocapture
+cargo test -p cityjson-index --lib package_page_work_is_independent -- --nocapture
 ```
 
 The test populates the real schema in memory with 100,000 fixed-width model IDs and identical bounding boxes. It calls the Rust API for 1,000 records after IDs 1,000 and 99,000 and verifies every returned ID. A test-only rusqlite progress handler counts callbacks every 100 virtual machine instructions. Fixture creation, source-path lookup, Python conversion, disk speed and scheduling are outside the comparison.
 
 | Continuation predicate | Early ticks | Late ticks | Late / early |
 | --- | ---: | ---: | ---: |
-| Current nullable cursor, three runs | 380 | 4,300 | 11.32× |
+| Baseline nullable cursor, three runs | 380 | 4,300 | 11.32× |
 | Direct comparison, isolated control | 310 | 310 | 1.00× |
 
-The assertion requires nonzero early work and at most twice as much late work. It failed identically on all three baseline runs. The control changed only the continuation predicate in a temporary checkout. It proves sensitivity to prefix scans but does not handle the initial NULL cursor. Keep the two-branch fix described below. Remove the ignore attribute when implementing it and verify first-page semantics separately. No production data is required for this regression test. Retain the full-size backup for realistic latency and throughput measurements.
+The assertion requires nonzero early work and at most twice as much late work. It failed identically on all three baseline runs. The control changed only the continuation predicate in a temporary checkout. It proves sensitivity to prefix scans but does not handle the initial NULL cursor. Keep the two-branch fix described below. The test now runs by default alongside separate first-page coverage. No production data is required for this regression test. Retain the full-size backup for realistic latency and throughput measurements.
 
 ## Tracking issues
 
@@ -70,7 +81,7 @@ Each sample requests 1,000 rows **after** the indicated record ID. The last samp
 
 The SQL comparison used Python SQLite 3.45.1, one warm-up and three timed executions per query per cursor. The script alternated execution order, compared every returned row and reported medians. The API columns are single observations using the released cityjson-index 0.12.1 wheel. They separate fetching references from resolving paths. Path resolution stayed below 16 ms in these samples. Prioritize reference pagination.
 
-The 319× figure applies only to the final SQL sample. We have yet to measure a patched native build, a full traversal or the overall Dagster speedup.
+The 319× figure applies only to the final SQL sample. The production backup still needs a candidate run and a full traversal comparison. Overall Dagster speedup remains unknown.
 
 ### Reproduce on gilfoyle
 
@@ -94,7 +105,7 @@ time .venv/bin/python bench.py full > full-baseline.txt
 time .candidate/bin/python bench.py full > full-candidate.txt
 ```
 
-## Diagnosis and proposed Rust fix
+## Diagnosis and Rust fix
 
 At revision `b7131e8`, [CityIndex::package_ref_page_after_record_id](../../crates/cityjson-index/src/lib.rs#L1398) already receives a keyset cursor. The caller passes the previous page's last record ID. There is no OFFSET. The nullable predicate prevents a primary-key range seek in the observed plan.
 
@@ -105,7 +116,7 @@ At revision `b7131e8`, [CityIndex::package_ref_page_after_record_id](../../crate
 
 Both plans use the same R*Tree virtual table left join. With the scan plan, each continuation can revisit the entire prefix before returning the next page. Across 11,285 nonempty pages that implies approximately 63.7 billion skipped rows, plus a possible final scan to discover the empty page. At fixed page size this work grows quadratically. A range seek skips the prefix.
 
-Branch on `after_record_id` in Rust before preparing the statement. Share the existing projection and left join, with these two fixed SQL endings and matching parameter bindings.
+The implementation branches on `after_record_id` in Rust before preparing the statement. It shares the existing projection and left join, with these two fixed SQL endings and matching parameter bindings.
 
 | Rust case | SQL ending | Bindings |
 | --- | --- | --- |
@@ -187,13 +198,15 @@ The plans changed from `SCAN p` to `SEARCH p USING INTEGER PRIMARY KEY (rowid>?)
 Use a disposable, already indexed CityJSONSeq dataset with at least 500,000 packages. Run this from an environment with the baseline cityjson-index 0.12.1 wheel, then repeat with the candidate release wheel on the same dataset. Pass the dataset directory containing `.cityjson-index.sqlite` as the first argument. Exclude index construction from timing.
 
 ```python
-import sys
+import hashlib, sys
 from time import perf_counter
 from cityjson_index import OpenedIndex
 
 with OpenedIndex.open(sys.argv[1]) as idx:
     cursor = None
     count = 0
+    digest = hashlib.sha256()
+    start = perf_counter()
     while True:
         t0 = perf_counter()
         refs = idx.package_ref_page_after_record_id(cursor, 1000)
@@ -203,12 +216,14 @@ with OpenedIndex.open(sys.argv[1]) as idx:
         paths = idx.package_source_paths(refs)
         t2 = perf_counter()
         assert len(paths) == len(refs)
-        for ref in refs:
+        for ref, path in zip(refs, paths, strict=True):
             assert cursor is None or ref.record_id > cursor
             cursor = ref.record_id
+            digest.update(f"{cursor}\t{path}\n".encode())
         count += len(refs)
         print(count, cursor, (t1-t0)*1000, (t2-t1)*1000)
     assert count == idx.feature_bounds_summary().package_count
+    print(count, digest.hexdigest(), perf_counter() - start)
 ```
 
 Capture stdout per run. Compare page and path times in the first, middle and last 100 pages across three warm runs. Record the linked SQLite version and query plans from the Rust connection. Check that late-page fetch times stay close to early-page times and total scan time scales approximately linearly with package count at fixed page size. Verify identical ordered IDs and paths across builds, including sparse IDs, missing boxes, the first page, partial last page and empty terminal page.

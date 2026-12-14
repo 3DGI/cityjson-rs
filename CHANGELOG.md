@@ -8,6 +8,13 @@ crate in the workspace to the same version.
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-14
+
+### Fixed
+
+- Accelerated continuation pages in Rust and Python package reference scans by
+  seeking directly past the previous record ID. Existing indexes need no rebuild.
+
 ## [0.12.1] - 2026-12-04
 
 ### Fixed

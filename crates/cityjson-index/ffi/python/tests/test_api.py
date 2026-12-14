@@ -88,6 +88,26 @@ class OpenedIndexApiTests(unittest.TestCase):
                 self.assertTrue(index.package_ref_bbox_page(bbox, None, 10))
                 self.assertTrue(index.cityobject_ref_bbox_page(bbox, None, 10))
 
+    def test_package_pages_through_native_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            index_path = Path(tmpdir) / ".cityjson_index.sqlite"
+            with OpenedIndex.open(CITYJSON_DATASET, index_path) as index:
+                page = index.package_ref_page_after_record_id
+                self.assertEqual(page(None, 1), [])
+                index.reindex()
+                count = index.feature_bounds_summary().package_count
+                expected = page(None, count)
+                self.assertEqual(len(expected), count)
+                self.assertGreater(count, 1)
+                cursor = None
+                for ref in expected:
+                    self.assertEqual(page(cursor, 1), [ref])
+                    cursor = ref.record_id
+                self.assertEqual(page(cursor, 1), [])
+                self.assertEqual(page(2**63 - 1, 1), [])
+                with self.assertRaisesRegex(RuntimeError, "limit must be greater than zero"):
+                    page(None, 0)
+
     def test_package_source_paths_preserve_order_and_report_missing_records(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             index_path = Path(tmpdir) / ".cityjson_index.sqlite"

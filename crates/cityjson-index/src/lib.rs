@@ -1191,6 +1191,21 @@ fn optional_bounds_from_row(
     }))
 }
 
+fn package_page_sql(after_record_id: Option<i64>) -> String {
+    // A nullable cursor predicate makes SQLite scan the prefix on every page.
+    let suffix = match after_record_id {
+        None => "ORDER BY p.id LIMIT ?1",
+        Some(_) => "WHERE p.id > ?1 ORDER BY p.id LIMIT ?2",
+    };
+    format!(
+        "SELECT p.id, p.model_id, p.package_type,
+                b.min_x, b.max_x, b.min_y, b.max_y, b.min_z, b.max_z
+         FROM packages AS p
+         LEFT JOIN package_bbox AS b ON b.package_id = p.id
+         {suffix}"
+    )
+}
+
 fn package_ref_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<IndexedPackageRef> {
     Ok(IndexedPackageRef {
         record_id: row.get(0)?,
@@ -1403,27 +1418,12 @@ impl CityIndex {
         if limit == 0 {
             return Err(import_error("limit must be greater than zero"));
         }
-        let mut stmt = sqlite_result(self.index.conn.prepare(
-            r"
-            SELECT
-                p.id,
-                p.model_id,
-                p.package_type,
-                b.min_x,
-                b.max_x,
-                b.min_y,
-                b.max_y,
-                b.min_z,
-                b.max_z
-            FROM packages AS p
-            LEFT JOIN package_bbox AS b ON b.package_id = p.id
-            WHERE (?1 IS NULL OR p.id > ?1)
-            ORDER BY p.id
-            LIMIT ?2
-            ",
-        ))?;
-        let rows =
-            sqlite_result(stmt.query_map(params![after_record_id, limit], package_ref_from_row))?;
+        let sql = package_page_sql(after_record_id);
+        let mut stmt = sqlite_result(self.index.conn.prepare(&sql))?;
+        let rows = sqlite_result(match after_record_id {
+            Some(id) => stmt.query_map(params![id, limit], package_ref_from_row),
+            None => stmt.query_map(params![limit], package_ref_from_row),
+        })?;
         sqlite_result(rows.collect())
     }
 
@@ -5141,7 +5141,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "pagination regression benchmark, run explicitly until the range seek lands"]
     fn package_page_work_is_independent_of_cursor_depth() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -5162,6 +5161,17 @@ mod tests {
              INSERT INTO package_bbox SELECT id, 0, 1, 0, 1, 0, 1 FROM packages;",
         )
         .expect("populate synthetic index");
+
+        let sql = super::package_page_sql(Some(1000));
+        let mut explain = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .expect("prepare plan");
+        let plan = explain
+            .query_map([1000, 1000], |row| row.get::<_, String>(3))
+            .expect("explain continuation")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("read plan");
+        eprintln!("SQLite {} continuation: {plan:?}", rusqlite::version());
 
         let ticks = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&ticks);
