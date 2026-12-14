@@ -5,13 +5,17 @@ on:
     tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
+      recovery:
+        description: Test v0.12.2 directly and publish Linux and Windows
+        type: boolean
+        default: false
       tag:
         description: Existing release tag to publish
         required: true
         type: string
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}${{ inputs.recovery && '-recovery' || '' }}
 
 permissions:
   contents: read
@@ -50,16 +54,50 @@ jobs:
             echo "commit=$commit"
             echo "tag=$RELEASE_TAG"
           } >>"$GITHUB_OUTPUT"
+      - name: Restrict direct validation to the original release commit
+        if: inputs.recovery
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
+        run: |
+          test "$TAG" = v0.12.2
+          test "$COMMIT" = d0e4cd25c0cf2abb723b3706d02d03241275195d
+      - uses: actions/checkout@v7
+        if: inputs.recovery
+        with:
+          ref: ${{ steps.tag.outputs.commit }}
+      - uses: actions/checkout@v7
+        if: inputs.recovery
+        with:
+          repository: 3DGI/cityjson-corpus
+          ref: 90fd9dfd3f2bf305ff935e5b2717bd261733a668
+          path: cityjson-corpus
+          sparse-checkout: |
+            artifacts
+            catalog
+            cases
+            schemas
+            scripts
+      - uses: ./.github/actions/setup-proj
+        if: inputs.recovery
+      - uses: dtolnay/rust-toolchain@stable
+        if: inputs.recovery
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.recovery
+      - uses: extractions/setup-just@v4
+        if: inputs.recovery
+      - name: Test original release with pinned corpus
+        if: inputs.recovery
+        env:
+          CITYJSON_SHARED_CORPUS_ROOT: ${{ github.workspace }}/cityjson-corpus
+        run: |
+          test -s "$CITYJSON_SHARED_CORPUS_ROOT/artifacts/correctness-index.json"
+          just test
       - name: Require CI success on tagged commit
+        if: ${{ !inputs.recovery }}
         env:
           RELEASE_COMMIT: ${{ steps.tag.outputs.commit }}
         run: |
-          # One-time recovery for the removed corpus renderer. Build from the tag.
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "${{ steps.tag.outputs.tag }}" == v0.12.2 ]]; then
-            test "$RELEASE_COMMIT" = d0e4cd25c0cf2abb723b3706d02d03241275195d
-            git diff --exit-code "$RELEASE_COMMIT" "$GITHUB_SHA" -- . ':!.github/workflows/ci.yml' ':!.github/workflows/release.yml'
-            RELEASE_COMMIT="$GITHUB_SHA"
-          fi
           deadline=$((SECONDS + 3600))
           while (( SECONDS < deadline )); do
             result=$(gh run list \
@@ -84,7 +122,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: ${{ fromJSON(inputs.recovery && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -115,7 +153,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: ${{ fromJSON(inputs.recovery && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
