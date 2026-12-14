@@ -5141,6 +5141,60 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "pagination regression benchmark, run explicitly until the range seek lands"]
+    fn package_page_work_is_independent_of_cursor_depth() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let index = CityIndex::open(
+            StorageLayout::Ndjson { paths: Vec::new() },
+            Path::new(":memory:"),
+        )
+        .expect("open benchmark index");
+        let conn = &index.index.conn;
+        // Hold the returned rows constant and vary only the skipped prefix.
+        conn.execute_batch(
+            "INSERT INTO sources(path, metadata) VALUES ('tile.city.jsonl', '{}');
+             WITH RECURSIVE seq(i) AS (
+                 VALUES(1) UNION ALL SELECT i + 1 FROM seq WHERE i < 100000
+             )
+             INSERT INTO packages(id, source_id, package_type, model_id, path, file_size, file_mtime_ns)
+             SELECT i, 1, 'cityjson-seq', printf('b%06d', i), 'tile.city.jsonl', 1, 0 FROM seq;
+             INSERT INTO package_bbox SELECT id, 0, 1, 0, 1, 0, 1 FROM packages;",
+        )
+        .expect("populate synthetic index");
+
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&ticks);
+        conn.progress_handler(
+            100,
+            Some(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+                false
+            }),
+        );
+        let measure = |cursor: i64| {
+            ticks.store(0, Ordering::Relaxed);
+            let page = index
+                .package_ref_page_after_record_id(Some(cursor), 1000)
+                .expect("fetch benchmark page");
+            let work = ticks.load(Ordering::Relaxed);
+            assert!(
+                page.iter()
+                    .map(|r| r.record_id)
+                    .eq(cursor + 1..=cursor + 1000)
+            );
+            work
+        };
+        let early = measure(1000);
+        let late = measure(99000);
+        eprintln!("SQLite VM ticks (100 instructions each): early={early}, late={late}");
+        assert!(
+            early > 0 && late <= 2 * early,
+            "late page rescans the prefix"
+        );
+    }
+
+    #[test]
     fn cityjson_seq_reindex_streams_more_than_one_feature_batch() {
         let root = temp_dir("seq-stream-batches");
         let path = root.join("features.city.jsonl");

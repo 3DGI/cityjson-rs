@@ -59,6 +59,7 @@ serde_json = { version = "1", features = ["raw_value"] }
 thiserror = "2"
 
 [dev-dependencies]
+rusqlite = { version = "0.37.0", features = ["hooks"] }
 walkdir = "2"
 
 [package.metadata.release]
