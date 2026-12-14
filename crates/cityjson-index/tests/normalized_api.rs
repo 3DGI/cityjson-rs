@@ -924,3 +924,61 @@ fn default_exact_lod_merges_hierarchy_availability() {
         }
     }
 }
+
+#[test]
+fn package_pages_preserve_sparse_ids_missing_bounds_and_path_order() {
+    let path = temp_index_path("sparse-pages");
+    let index = open_cityjson_seq_index(path.parent().expect("fixture directory"), &path);
+    let page = |cursor, size| {
+        index
+            .package_ref_page_after_record_id(cursor, size)
+            .expect("fetch page")
+    };
+    assert_eq!(page(None, 1), []);
+    assert!(index.package_ref_page_after_record_id(None, 0).is_err());
+    assert!(index.package_ref_page_after_record_id(Some(0), 0).is_err());
+
+    rusqlite::Connection::open(&path)
+        .expect("open fixture")
+        .execute_batch(
+            "INSERT INTO sources(id, path, metadata) VALUES (1, 'a', '{}'), (2, 'b', '{}');
+         INSERT INTO packages(id, source_id, package_type, model_id, path, file_size, file_mtime_ns)
+         VALUES (-1, 1, 'cityjson-seq', 'one', 'a', 1, 0),
+                (4, 2, 'cityjson-seq', 'two', 'b', 1, 0),
+                (8, 1, 'cityjson-seq', 'three', 'a', 1, 0),
+                (9, 2, 'cityjson-seq', 'four', 'b', 1, 0);
+         INSERT INTO package_bbox VALUES (4, 0, 1, 0, 1, 0, 1);",
+        )
+        .expect("seed sparse packages");
+    let expected = [-1, 4, 8, 9].map(|id| {
+        index
+            .lookup_package_ref_by_record_id(id)
+            .expect("lookup")
+            .expect("package")
+    });
+    assert!(expected[0].bounds.is_none());
+    assert!(expected[1].bounds.is_some());
+    assert_eq!(page(Some(2), 2), expected[1..3]);
+    assert_eq!(page(Some(i64::MAX), 1), []);
+    for size in [1, 2, 3] {
+        let mut cursor = None;
+        let mut paths = Vec::new();
+        for chunk in expected.chunks(size) {
+            let refs = page(cursor, size);
+            assert_eq!(refs, chunk);
+            paths.extend(index.package_source_paths(&refs).expect("paths"));
+            cursor = refs.last().map(|r| r.record_id);
+        }
+        assert_eq!(page(cursor, size), []);
+        assert_eq!(paths, ["a", "b", "a", "b"].map(std::path::PathBuf::from));
+    }
+    let repeated = [
+        expected[1].clone(),
+        expected[0].clone(),
+        expected[1].clone(),
+    ];
+    assert_eq!(
+        index.package_source_paths(&repeated).expect("paths"),
+        ["b", "a", "b"].map(std::path::PathBuf::from)
+    );
+}
